@@ -49,9 +49,14 @@ import ParentDropdown from '@/components/ParentDropdown.vue';
 
 import Vue from 'vue';
 import RcmsI18n from '@/common/i18n/rcms-i18n.js';
-window.rcmsJS.vue.registerVM(Vue, rcms_js_config.publicPath.slice(0, -1)); // eslint-disable-line
 
 Vue.use(RcmsI18n);
+if (window.Vue && window.Vue !== Vue) {
+    window.Vue.use(RcmsI18n);
+}
+
+window.rcmsJS.vue.registerVM(Vue, rcms_js_config.publicPath.slice(0, -1)); // eslint-disable-line
+
 import VueLocalStorage from 'vue-localstorage';
 Vue.use(VueLocalStorage);
 
@@ -70,6 +75,7 @@ window.kurocoCoreManifestLoadingTracker = window.kurocoCoreManifestLoadingTracke
 const axios = setupCache(Axios);
 
 export default {
+    __translations: {}, // Initialize empty translations object to prevent errors
     name: 'ContentsGroupingExtension',
     props: {
         smarty_lang: { type: String, required: false },
@@ -192,12 +198,58 @@ export default {
                     withCredentials: true,
                 }));
             const keyMapMasterList = resp?.data?.list || [];
+            const resolvePreservedKey = (row = []) => {
+                const [col0 = '', col1 = ''] = row;
+                return (col0 || col1 || '').replace(/::.*/, '');
+            };
+            // Rows are [key, value]; when the first column is empty the row is shifted: [, key, value].
+            // Otherwise an empty value falls back to the third column.
+            const resolvePreservedValue = (row = []) => {
+                const [col0 = '', col1 = '', col2 = ''] = row;
+                return col0 ? col1 || col2 : col2;
+            };
+
+            if (this.debug) {
+                // eslint-disable-next-line no-console
+                console.log('[ContentsGroupingExtension] key map preview', {
+                    header: keyMapMasterList?.[0],
+                    firstRow: keyMapMasterList?.[1],
+                });
+            }
+
             keyMapMasterList
                 ?.filter((d, idx) => idx !== 0) // remove column title row
-                ?.forEach(([k, v]) => {
-                    extOptions.find((opt) => {
-                        if (opt.key === k.replace(/::.*/, '')) opt.value = v;
-                    });
+                ?.forEach((row, idx) => {
+                    const preservedKey = resolvePreservedKey(row);
+                    const preservedValue = resolvePreservedValue(row);
+                    if (!preservedKey) {
+                        if (this.debug) {
+                            // eslint-disable-next-line no-console
+                            console.log('[ContentsGroupingExtension] skipped preserve row', { idx, row });
+                        }
+                        return;
+                    }
+
+                    const targetOption = extOptions.find((opt) => opt.key === preservedKey);
+                    if (targetOption) {
+                        targetOption.value = preservedValue;
+                        if (this.debug) {
+                            // eslint-disable-next-line no-console
+                            console.log('[ContentsGroupingExtension] override option value', {
+                                idx,
+                                row,
+                                preservedKey,
+                                preservedValue,
+                            });
+                        }
+                    } else if (this.debug) {
+                        // eslint-disable-next-line no-console
+                        console.log('[ContentsGroupingExtension] no matching option for preserved key', {
+                            idx,
+                            row,
+                            preservedKey,
+                        });
+                    }
                 });
             return extOptions;
         },

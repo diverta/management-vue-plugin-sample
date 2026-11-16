@@ -73,7 +73,7 @@ module.exports = {
             rcms_js_config: JSON.stringify(config),
         }),
         new VueLoaderPlugin(),
-        new CleanWebpackPlugin(),
+        ...(serve ? [] : [new CleanWebpackPlugin()]),
         new WebpackManifestPlugin({ publicPath: '' }),
         new MiniCssExtractPlugin({
             filename: serve ? '[name].[hash].css' : '[name].[contenthash].css',
@@ -81,7 +81,7 @@ module.exports = {
         new ESLintPlugin({
             extensions: ['js', 'vue'],
             failOnError: !eslintNoFail,
-            emitWarning: eslintNoFail,
+            emitWarning: !!eslintNoFail,
         })
         // new BundleAnalyzerPlugin(),
     ],
