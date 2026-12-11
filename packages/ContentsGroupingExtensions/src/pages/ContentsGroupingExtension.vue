@@ -10,15 +10,16 @@
                     ...config.parent,
                     extOptions,
                     extConfig,
+                    reverse_index_order,
                 }"
                 :class="`ext_item_${config.parent.ext_index}`"
                 @change="(ids) => (selectedIDs = ids)"
                 @changeMainId="(selectedId) => (selectedTopId = selectedId)"
             >
                 <div
-                    v-for="childConfig in config.children"
+                    v-for="(childConfig, index) in config.children"
                     :key="childConfig.no"
-                    :class="`ext_item_${childConfig.ext_index}`"
+                    :class="`ext_item_${index + 1}`"
                 >
                     <!-- eslint-disable-next-line vue/require-component-is -->
                     <component
@@ -71,6 +72,9 @@ import { globalState } from '@/common/global-state';
 window.scriptLoadingTracker = window.scriptLoadingTracker || {};
 // Same as above, but for kuroco core manifest
 window.kurocoCoreManifestLoadingTracker = window.kurocoCoreManifestLoadingTracker || {};
+// Global array to track Vue instances for stable index calculation
+// This prevents race conditions from DOM-based querySelectorAll() approach
+window.__contentsGroupingExtensionInstances = window.__contentsGroupingExtensionInstances || [];
 
 const axios = setupCache(Axios);
 
@@ -84,6 +88,7 @@ export default {
         extConfig: { type: Array, required: true },
         topics_group_id: { type: Number, required: true },
         preserve_keys_endpoint: { type: String, default: null },
+        reverse_index_order: { type: Boolean, default: false },
         debug: { type: Boolean, default: false },
     },
     components: {
@@ -182,7 +187,7 @@ export default {
                 .filter(([keyDef, label]) => keyDef && label)
                 .map(([key, label]) => ({
                     key,
-                    value: key.replace(/\d+-/, ''),
+                    value: this.reverse_index_order ? key.replace(/-\d+/, '') : key.replace(/\d+-/, ''),
                     label,
                 }));
 
@@ -313,9 +318,11 @@ export default {
         this.$store = store;
     },
     async mounted() {
-        // since multiple custom components do not have its index number, gets it from CSS picking.
-        const iteratableSelfComponentIndex =
-            window.document.querySelectorAll(`.${this.distinguishClassName}`).length - 1;
+        // Register this instance to the global array for stable index calculation
+        // This prevents race conditions from DOM-based querySelectorAll() approach
+        window.__contentsGroupingExtensionInstances.push(this);
+        const iteratableSelfComponentIndex = window.__contentsGroupingExtensionInstances.indexOf(this);
+
         this.extConfig = this.extConfig.map((extConfig) =>
             this.getExtConfigWithStoredValue(extConfig, iteratableSelfComponentIndex)
         );
@@ -402,6 +409,14 @@ export default {
             this.isLoaded = true;
         } catch (error) {
             console.error(`Failed to load script: ${error}`);
+        }
+    },
+    beforeDestroy() {
+        // Remove this instance from the global array when component is destroyed
+        // This prevents memory leaks and maintains index consistency
+        const index = window.__contentsGroupingExtensionInstances.indexOf(this);
+        if (index > -1) {
+            window.__contentsGroupingExtensionInstances.splice(index, 1);
         }
     },
 };
