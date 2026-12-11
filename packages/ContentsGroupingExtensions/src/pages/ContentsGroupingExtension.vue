@@ -9,12 +9,10 @@
                 v-bind="{
                     ...config.parent,
                     extOptions,
-                    extConfig,
                     reverse_index_order,
                 }"
                 :class="`ext_item_${config.parent.ext_index}`"
                 @change="(ids) => (selectedIDs = ids)"
-                @changeMainId="(selectedId) => (selectedTopId = selectedId)"
             >
                 <div
                     v-for="(childConfig, index) in config.children"
@@ -31,9 +29,7 @@
                             is_primary: is_primary,
                             isLoaded: isLoaded,
                             key: `comp-${childConfig.no}`,
-                            topSelected: selectedTopId,
                         }"
-                        v-bind:is="'div'"
                     />
                 </div>
             </ParentDropdown>
@@ -50,14 +46,9 @@ import ParentDropdown from '@/components/ParentDropdown.vue';
 
 import Vue from 'vue';
 import RcmsI18n from '@/common/i18n/rcms-i18n.js';
-
-Vue.use(RcmsI18n);
-if (window.Vue && window.Vue !== Vue) {
-    window.Vue.use(RcmsI18n);
-}
-
 window.rcmsJS.vue.registerVM(Vue, rcms_js_config.publicPath.slice(0, -1)); // eslint-disable-line
 
+Vue.use(RcmsI18n);
 import VueLocalStorage from 'vue-localstorage';
 Vue.use(VueLocalStorage);
 
@@ -79,7 +70,6 @@ window.__contentsGroupingExtensionInstances = window.__contentsGroupingExtension
 const axios = setupCache(Axios);
 
 export default {
-    __translations: {}, // Initialize empty translations object to prevent errors
     name: 'ContentsGroupingExtension',
     props: {
         smarty_lang: { type: String, required: false },
@@ -107,13 +97,11 @@ export default {
             import(/* webpackChunkName: "ChildRelationField" */ '@/components/ChildRelationField.vue'),
         ChildHtml: () => import(/* webpackChunkName: "ChildHtml" */ '@/components/ChildHtml.vue'),
         ChildDate: () => import(/* webpackChunkName: "ChildDate" */ '@/components/ChildDate.vue'),
-        ChildCsvtable: () => import(/* webpackChunkName: "ChildCsvtable" */ '@/components/ChildCsvtable.vue'),
     },
     data() {
         return {
             EXT_TYPE,
             selectedIDs: [],
-            selectedTopId: '',
             // in order to determine what the index number the current component is (within iteratable extension), see `mounted()`.
             distinguishClassName: 'js__contents-grouping-extension',
             extOptions: [],
@@ -203,58 +191,12 @@ export default {
                     withCredentials: true,
                 }));
             const keyMapMasterList = resp?.data?.list || [];
-            const resolvePreservedKey = (row = []) => {
-                const [col0 = '', col1 = ''] = row;
-                return (col0 || col1 || '').replace(/::.*/, '');
-            };
-            // Rows are [key, value]; when the first column is empty the row is shifted: [, key, value].
-            // Otherwise an empty value falls back to the third column.
-            const resolvePreservedValue = (row = []) => {
-                const [col0 = '', col1 = '', col2 = ''] = row;
-                return col0 ? col1 || col2 : col2;
-            };
-
-            if (this.debug) {
-                // eslint-disable-next-line no-console
-                console.log('[ContentsGroupingExtension] key map preview', {
-                    header: keyMapMasterList?.[0],
-                    firstRow: keyMapMasterList?.[1],
-                });
-            }
-
             keyMapMasterList
                 ?.filter((d, idx) => idx !== 0) // remove column title row
-                ?.forEach((row, idx) => {
-                    const preservedKey = resolvePreservedKey(row);
-                    const preservedValue = resolvePreservedValue(row);
-                    if (!preservedKey) {
-                        if (this.debug) {
-                            // eslint-disable-next-line no-console
-                            console.log('[ContentsGroupingExtension] skipped preserve row', { idx, row });
-                        }
-                        return;
-                    }
-
-                    const targetOption = extOptions.find((opt) => opt.key === preservedKey);
-                    if (targetOption) {
-                        targetOption.value = preservedValue;
-                        if (this.debug) {
-                            // eslint-disable-next-line no-console
-                            console.log('[ContentsGroupingExtension] override option value', {
-                                idx,
-                                row,
-                                preservedKey,
-                                preservedValue,
-                            });
-                        }
-                    } else if (this.debug) {
-                        // eslint-disable-next-line no-console
-                        console.log('[ContentsGroupingExtension] no matching option for preserved key', {
-                            idx,
-                            row,
-                            preservedKey,
-                        });
-                    }
+                ?.forEach(([k, v]) => {
+                    extOptions.find((opt) => {
+                        if (opt.key === k.replace(/::.*/, '')) opt.value = v;
+                    });
                 });
             return extOptions;
         },
@@ -373,7 +315,6 @@ export default {
                 'Image',
                 'FileManager',
                 'Location',
-                'Csvtable',
             ];
             // Remove component from coreComponents when it is already loaded.
             coreComponents.forEach((component) => {
